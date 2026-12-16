@@ -1,6 +1,5 @@
 package com.copycatsplus.copycats.neoforge.mixin.foundation.copycat;
 
-import com.copycatsplus.copycats.Copycats;
 import com.copycatsplus.copycats.content.copycat.button.CopycatButtonBlock;
 import com.copycatsplus.copycats.content.copycat.door.CopycatDoorBlock;
 import com.copycatsplus.copycats.content.copycat.fence.CopycatFenceBlock;
@@ -18,6 +17,7 @@ import com.copycatsplus.copycats.content.copycat.trapdoor.CopycatTrapdoorBlock;
 import com.copycatsplus.copycats.content.copycat.wall.CopycatWallBlock;
 import com.copycatsplus.copycats.foundation.copycat.CCCopycatBlock;
 import com.copycatsplus.copycats.foundation.copycat.ICopycatBlock;
+import com.copycatsplus.copycats.utility.CopycatParticleUtils;
 import com.simibubi.create.AllBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -119,7 +119,9 @@ public abstract class CopycatBlockMixin extends Block implements ICopycatBlock {
     @Override
     public boolean addLandingEffects(BlockState state1, ServerLevel level, BlockPos pos, BlockState state2,
                                      LivingEntity entity, int numberOfParticles) {
-        BlockState material = getMaterial(level, pos);
+        // Fall back to the copycat base if there is no block entity (e.g. on moving contraptions), otherwise the
+        // particles would be spawned with air and render as the missing texture.
+        BlockState material = CopycatParticleUtils.getParticleMaterial(getMaterial(level, pos));
 
         // addLandingEffect is true if a *custom* fall block particle is defined
         // for the material.
@@ -134,8 +136,16 @@ public abstract class CopycatBlockMixin extends Block implements ICopycatBlock {
 
     @Override
     public boolean addRunningEffects(BlockState state, Level level, BlockPos pos, Entity entity) {
-        Copycats.LOGGER.info("Running !!");
-        return getMaterial(level, pos).addRunningEffects(level, pos, entity);
+        BlockState material = CopycatParticleUtils.getParticleMaterial(getMaterial(level, pos));
+
+        // addRunningEffects is true if a *custom* running effect is defined for the material.
+        if (material.addRunningEffects(level, pos, entity))
+            return true;
+
+        // Otherwise spawn the vanilla sprint particles ourselves using the material. Returning false here would make
+        // vanilla spawn them with the copycat block state, whose particle texture is unknown without model data.
+        CopycatParticleUtils.spawnRunningParticles(level, pos, entity, material);
+        return true;
     }
 
     @Override

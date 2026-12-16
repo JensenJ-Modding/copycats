@@ -5,6 +5,7 @@ import com.copycatsplus.copycats.foundation.copycat.multistate.IMultiStateCopyca
 import com.copycatsplus.copycats.foundation.copycat.multistate.IMultiStateCopycatBlockEntity;
 import com.copycatsplus.copycats.foundation.copycat.multistate.MaterialItemStorage;
 import com.copycatsplus.copycats.foundation.copycat.multistate.MultiStateCopycatBlock;
+import com.copycatsplus.copycats.utility.CopycatParticleUtils;
 import com.copycatsplus.copycats.content.copycat.cogwheel.CopycatCogWheelBlock;
 import com.simibubi.create.AllBlocks;
 import net.minecraft.core.BlockPos;
@@ -132,12 +133,14 @@ public abstract class MultiStateCopycatBlockMixin extends Block implements IBloc
         if (state1.getBlock() instanceof IMultiStateCopycatBlock copycatBlock) {
             BlockHitResult hitResult = level.clip(new ClipContext(entity.position(), entity.position().add(0, -2, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, entity));
             String property = copycatBlock.getPropertyFromInteraction(state1, level, pos, hitResult, true);
+            if (property == null)
+                property = copycatBlock.defaultProperty();
 
+            // Without a block entity (e.g. on moving contraptions) fall back to the copycat base instead of letting
+            // vanilla spawn particles with the copycat state, which renders as the missing texture.
             IMultiStateCopycatBlockEntity copycatBE = copycatBlock.getCopycatBlockEntity(level, pos);
-            if (copycatBE == null)
-                return super.addLandingEffects(state1, level, pos, state2, entity, numberOfParticles);
-
-            BlockState material = copycatBE.getMaterialItemStorage().getMaterialItem(property).material();
+            BlockState material = CopycatParticleUtils.getParticleMaterial(
+                    copycatBE == null ? null : copycatBE.getMaterialItemStorage().getMaterialItem(property).material());
 
             // See CopycatBlockMixin#addLandingEffects for explanation
             if (material.addLandingEffects(level, pos, material, entity, numberOfParticles))
@@ -155,12 +158,21 @@ public abstract class MultiStateCopycatBlockMixin extends Block implements IBloc
         if (state.getBlock() instanceof IMultiStateCopycatBlock copycatBlock) {
             BlockHitResult hitResult = level.clip(new ClipContext(entity.position(), entity.position().add(0, -2, 0), ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, entity));
             String property = copycatBlock.getPropertyFromInteraction(state, level, pos, hitResult, true);
+            if (property == null)
+                property = copycatBlock.defaultProperty();
 
             IMultiStateCopycatBlockEntity copycatBE = copycatBlock.getCopycatBlockEntity(level, pos);
-            if (copycatBE == null)
-                return super.addRunningEffects(state, level, pos, entity);
-            BlockState material = copycatBE.getMaterialItemStorage().getMaterialItem(property).material();
-            return material.addRunningEffects(level, pos, entity);
+            BlockState material = CopycatParticleUtils.getParticleMaterial(
+                    copycatBE == null ? null : copycatBE.getMaterialItemStorage().getMaterialItem(property).material());
+
+            // addRunningEffects is true if a *custom* running effect is defined for the material.
+            if (material.addRunningEffects(level, pos, entity))
+                return true;
+
+            // Otherwise spawn the vanilla sprint particles ourselves using the material. Returning false here would
+            // make vanilla spawn them with the copycat block state, whose particle texture is unknown without model data.
+            CopycatParticleUtils.spawnRunningParticles(level, pos, entity, material);
+            return true;
         } else {
             return super.addRunningEffects(state, level, pos, entity);
         }

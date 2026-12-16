@@ -10,6 +10,8 @@ import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.redstone.RoseQuartzLampBlock;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import com.simibubi.create.foundation.blockEntity.IMergeableBE;
+import com.simibubi.create.foundation.virtualWorld.VirtualRenderWorld;
+import net.createmod.catnip.levelWrappers.SchematicLevel;
 import net.createmod.catnip.data.Iterate;
 import net.minecraft.MethodsReturnNonnullByDefault;
 import net.minecraft.core.BlockPos;
@@ -19,6 +21,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -49,7 +52,7 @@ import javax.annotation.ParametersAreNonnullByDefault;
  */
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
-public interface ICopycatBlockEntity extends SpecialBlockEntityItemRequirement, TransformableBlockEntity, PartialSafeNBT, IMergeableBE {
+public interface ICopycatBlockEntity extends SpecialBlockEntityItemRequirement, TransformableBlockEntity, PartialSafeNBT, IMergeableBE, Clearable {
 
     void notifyUpdate();
 
@@ -90,7 +93,29 @@ public interface ICopycatBlockEntity extends SpecialBlockEntityItemRequirement, 
     }
 
     default void onLoad() {
-        BlockEntityUtils.updateLight((BlockEntity) this);
+        BlockEntity blockEntity = (BlockEntity) this;
+        BlockEntityUtils.updateLight(blockEntity);
+
+        // On the client, the chunk section holding this block entity can be compiled before the block entity is
+        // registered with the model data manager (placement helper, contraption disassembly, etc.). When that happens
+        // the copycat is rendered without its model data and appears invisible until some unrelated block update.
+        // Refresh the model data and re-render the section once the block entity is actually loaded.
+        Level level = blockEntity.getLevel();
+        if (level != null && level.isClientSide()
+                && !(level instanceof VirtualRenderWorld)
+                && !(level instanceof SchematicLevel))
+            BlockEntityUtils.redraw(blockEntity);
+    }
+
+    /**
+     * Clear the consumed item and material without dropping anything. Called by vanilla commands, structure
+     * placement and world editing tools (such as WorldEdit) before the block is replaced, so that the consumed
+     * item is not dropped into the world. Mirrors Create's own CopycatBlockEntity#clearContent.
+     */
+    @Override
+    default void clearContent() {
+        setConsumedItemInternal(ItemStack.EMPTY);
+        setMaterialInternal(AllBlocks.COPYCAT_BASE.getDefaultState());
     }
 
     default ICopycatBlock getBlock() {
@@ -218,7 +243,9 @@ public interface ICopycatBlockEntity extends SpecialBlockEntityItemRequirement, 
             self.setMaterialInternal(AllBlocks.COPYCAT_BASE.getDefaultState());
         }
 
-        if (prevMaterial != self.getMaterial())
+        // Always redraw for client packets: the client block entity may have been created after its chunk section was
+        // compiled, in which case the material is unchanged but the cached model data is still missing.
+        if (clientPacket || prevMaterial != self.getMaterial())
             BlockEntityUtils.redraw((BlockEntity) self); // not calling self.redraw() because Extended Cogwheels overwrites it to be protected
     }
 

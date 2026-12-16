@@ -231,6 +231,19 @@ public interface IMultiStateCopycatBlockEntity extends ICopycatBlockEntity {
         );
     }
 
+    /**
+     * Clear all consumed items and materials without dropping anything. See {@link ICopycatBlockEntity#clearContent}.
+     */
+    @Override
+    default void clearContent() {
+        MaterialItemStorage storage = getMaterialItemStorage();
+        if (storage == null)
+            return;
+        for (String property : storage.getAllProperties()) {
+            storage.storeMaterialItem(property, new MaterialItemStorage.MaterialItem(AllBlocks.COPYCAT_BASE.getDefaultState(), ItemStack.EMPTY));
+        }
+    }
+
     @Override
     default void transform(BlockEntity blockEntity, StructureTransform transform) {
         getBlock().transformStorage(this.getBlockState(), this, transform);
@@ -244,7 +257,8 @@ public interface IMultiStateCopycatBlockEntity extends ICopycatBlockEntity {
         if (self.getBlockState().getBlock() instanceof IMultiStateCopycatBlock) {
             boolean anyUpdated = self.getMaterialItemStorage().deserialize(tag.getCompound("material_data"), registries);
 
-            if (anyUpdated)
+            // Always redraw for client packets, see ICopycatBlockEntity#read for the reasoning
+            if (anyUpdated || clientPacket)
                 BlockEntityUtils.redraw((BlockEntity) self); // not calling self.redraw() because Extended Cogwheels overwrites it to be protected
         }
     }

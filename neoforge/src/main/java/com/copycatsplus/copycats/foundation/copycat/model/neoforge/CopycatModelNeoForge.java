@@ -218,7 +218,10 @@ public class CopycatModelNeoForge extends BakedModelWrapperWithData {
             if (entry.type().onlyWhenVirtual() && !isVirtual)
                 continue;
             if (entry.type().useCopycatLogic() && material == null) {
-                if (materials.isEmpty() && isVirtual) {
+                // When no model data is available at all (virtual render, or a block entity whose model data has not
+                // been gathered yet), render the copycat base like Create does instead of rendering nothing, which
+                // made copycats invisible until the next block update.
+                if (materials.isEmpty()) {
                     material = AllBlocks.COPYCAT_BASE.getDefaultState();
                 } else continue;
             }
@@ -317,15 +320,29 @@ public class CopycatModelNeoForge extends BakedModelWrapperWithData {
     public @NotNull TextureAtlasSprite getParticleIcon(@NotNull ModelData data) {
         @NotNull Map<String, BlockState> material = getMaterials(data);
 
-        if (material.isEmpty())
-            return super.getParticleIcon(data);
+        if (material.isEmpty()) {
+            // The data may come straight from a simple copycat block entity, which only provides MATERIAL_PROPERTY
+            BlockState singleMaterial = data == null ? null : data.get(MATERIAL_PROPERTY);
+            if (singleMaterial != null)
+                material = Map.of(MATERIAL_KEY, singleMaterial);
+        }
+
+        if (material.isEmpty()) {
+            // No model data available (e.g. block on a moving contraption, or block entity not synced yet).
+            // Use the copycat base like Create does, instead of the wrapped model whose particle texture may be missing.
+            return getModelOf(AllBlocks.COPYCAT_BASE.getDefaultState()).getParticleIcon(ModelData.EMPTY);
+        }
 
         Map.Entry<String, BlockState> key = material.entrySet().stream()
-                .filter(s -> !s.getValue().is(AllBlocks.COPYCAT_BASE.get()))
+                .filter(s -> s.getValue() != null && !s.getValue().isAir() && !s.getValue().is(AllBlocks.COPYCAT_BASE.get()))
                 .findFirst()
-                .orElse(material.entrySet().iterator().next());
+                .orElse(null);
 
-        return getModelOf(key.getValue()).getParticleIcon(getWrappedData(data).get(key.getKey()));
+        if (key == null)
+            return getModelOf(AllBlocks.COPYCAT_BASE.getDefaultState()).getParticleIcon(ModelData.EMPTY);
+
+        ModelData wrappedData = getWrappedData(data).get(key.getKey());
+        return getModelOf(key.getValue()).getParticleIcon(wrappedData == null ? ModelData.EMPTY : wrappedData);
     }
 
     public static @NotNull BlockState getMaterial(ModelData data) {
